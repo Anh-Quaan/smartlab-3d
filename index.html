@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mô phỏng 3D: Chuyển động Ném xiên | SmartLab</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+    body { overflow: hidden; background: #0f172a; color: #f8fafc; }
+    #canvas-container { width: 100vw; height: 100vh; display: block; }
+
+    /* Bảng điều khiển nổi */
+    #ui-panel {
+      position: absolute;
+      top: 16px;
+      left: 16px;
+      width: 310px;
+      background: rgba(15, 23, 42, 0.85);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      border-radius: 12px;
+      padding: 18px;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5);
+    }
+    h2 { font-size: 16px; margin-bottom: 4px; color: #38bdf8; }
+    p.subtitle { font-size: 12px; color: #94a3b8; margin-bottom: 14px; }
+
+    .control-group { margin-bottom: 12px; }
+    .control-header { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 4px; }
+    .value-badge { font-weight: bold; color: #38bdf8; }
+    input[type="range"] { width: 100%; accent-color: #38bdf8; cursor: pointer; }
+
+    .btn-row { display: flex; gap: 8px; margin-top: 14px; }
+    button {
+      flex: 1;
+      padding: 9px 12px;
+      border: none;
+      border-radius: 8px;
+      font-weight: 600;
+      font-size: 13px;
+      cursor: pointer;
+      transition: transform 0.1s, opacity 0.2s;
+    }
+    button:active { transform: scale(0.97); }
+    #btn-launch { background: #0284c7; color: white; }
+    #btn-launch:hover { background: #0369a1; }
+    #btn-reset { background: #334155; color: #e2e8f0; }
+    #btn-reset:hover { background: #475569; }
+
+    .stats-box {
+      margin-top: 14px;
+      padding-top: 12px;
+      border-top: 1px solid rgba(148, 163, 184, 0.2);
+      font-size: 12px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .stat-item { background: rgba(30, 41, 59, 0.7); padding: 8px; border-radius: 6px; }
+    .stat-label { color: #94a3b8; display: block; margin-bottom: 2px; }
+    .stat-val { font-size: 14px; font-weight: bold; color: #f1f5f9; }
+
+    #hint {
+      position: absolute;
+      bottom: 14px;
+      right: 16px;
+      font-size: 12px;
+      color: #94a3b8;
+      background: rgba(15, 23, 42, 0.7);
+      padding: 6px 12px;
+      border-radius: 20px;
+    }
+  </style>
+  <!-- Import Map cho Three.js và OrbitControls -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.169.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.169.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="canvas-container"></div>
+
+  <div id="ui-panel">
+    <h2>Mô phỏng Ném xiên 3D</h2>
+    <p class="subtitle">Điều chỉnh thông số và nhấn Bắn để quan sát</p>
+
+    <div class="control-group">
+      <div class="control-header">
+        <span>Vận tốc ban đầu (v₀)</span>
+        <span class="value-badge" id="val-v0">25 m/s</span>
+      </div>
+      <input type="range" id="slider-v0" min="5" max="50" step="1" value="25" />
+    </div>
+
+    <div class="control-group">
+      <div class="control-header">
+        <span>Góc ném (α)</span>
+        <span class="value-badge" id="val-angle">45°</span>
+      </div>
+      <input type="range" id="slider-angle" min="5" max="85" step="1" value="45" />
+    </div>
+
+    <div class="control-group">
+      <div class="control-header">
+        <span>Trọng trường (g)</span>
+        <span class="value-badge" id="val-g">9.8 m/s²</span>
+      </div>
+      <input type="range" id="slider-g" min="1.6" max="20" step="0.1" value="9.8" />
+    </div>
+
+    <div class="btn-row">
+      <button id="btn-launch">▶ Bắn vật</button>
+      <button id="btn-reset">↺ Đặt lại</button>
+    </div>
+
+    <div class="stats-box">
+      <div class="stat-item">
+        <span class="stat-label">Độ cao cực đại (H)</span>
+        <span class="stat-val" id="stat-h">15.9 m</span>
+      </div>
+      <div class="stat-item">
+        <span class="stat-label">Tầm bay xa (L)</span>
+        <span class="stat-val" id="stat-l">63.8 m</span>
+      </div>
+      <div class="stat-item">
+        <span class="stat-label">Thời gian bay (t)</span>
+        <span class="stat-val" id="stat-t">3.61 s</span>
+      </div>
+      <div class="stat-item">
+        <span class="stat-label">Trạng thái</span>
+        <span class="stat-val" id="stat-status" style="color:#38bdf8;">Sẵn sàng</span>
+      </div>
+    </div>
+  </div>
+
+  <div id="hint">Chuột trái: Xoay góc nhìn | Lăn chuột: Thu phóng | Chuột phải: Di chuyển</div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    // 1. Khởi tạo Scene, Camera, Renderer
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0f172a);
+    scene.fog = new THREE.Fog(0x0f172a, 80, 260);
+
+    const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 500);
+    camera.position.set(35, 25, 65);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    container.appendChild(renderer.domElement);
+
+    // Điều khiển camera bằng chuột
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.target.set(30, 8, 0);
+    controls.enableDamping = true;
+
+    // 2. Ánh sáng & Mặt đất
+    const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+    scene.add(ambientLight);
+
+    const dirLight = new THREE.DirectionalLight(0xffffff, 1.2);
+    dirLight.position.set(30, 60, 40);
+    dirLight.castShadow = true;
+    scene.add(dirLight);
+
+    // Lưới tọa độ & mặt phẳng đất
+    const gridHelper = new THREE.GridHelper(200, 40, 0x38bdf8, 0x1e293b);
+    gridHelper.position.x = 80;
+    scene.add(gridHelper);
+
+    const groundGeo = new THREE.PlaneGeometry(250, 120);
+    const groundMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.9 });
+    const ground = new THREE.Mesh(groundGeo, groundMat);
+    ground.rotation.x = -Math.PI / 2;
+    ground.position.set(80, -0.02, 0);
+    ground.receiveShadow = true;
+    scene.add(ground);
+
+    // 3. Đối tượng 3D: Bệ phóng, Quả cầu, Đường dự đoán quỹ đạo
+    const cannonGroup = new THREE.Group();
+    const barrelGeo = new THREE.CylinderGeometry(0.6, 0.8, 4, 20);
+    barrelGeo.translate(0, 2, 0); // Đặt tâm xoay ở đáy nòng súng
+    barrelGeo.rotateZ(-Math.PI / 2); // Hướng mặc định theo trục +X
+    const barrelMat = new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.6, roughness: 0.3 });
+    const barrel = new THREE.Mesh(barrelGeo, barrelMat);
+    cannonGroup.add(barrel);
+
+    const baseGeo = new THREE.SphereGeometry(1.2, 20, 16);
+    const baseMat = new THREE.MeshStandardMaterial({ color: 0x334155 });
+    const baseMesh = new THREE.Mesh(baseGeo, baseMat);
+    cannonGroup.add(baseMesh);
+    scene.add(cannonGroup);
+
+    // Quả cầu chuyển động
+    const ballRadius = 0.8;
+    const ballGeo = new THREE.SphereGeometry(ballRadius, 32, 32);
+    const ballMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xb45309, emissiveIntensity: 0.3, roughness: 0.2 });
+    const ball = new THREE.Mesh(ballGeo, ballMat);
+    ball.castShadow = true;
+    scene.add(ball);
+
+    // Đường nét đứt dự đoán quỹ đạo
+    const trajectoryMat = new THREE.LineDashedMaterial({ color: 0x38bdf8, dashSize: 1.5, gapSize: 0.8 });
+    let trajectoryLine = new THREE.Line(new THREE.BufferGeometry(), trajectoryMat);
+    scene.add(trajectoryLine);
+
+    // 4. Biến vật lý & Tham chiếu UI
+    const sliderV0 = document.getElementById('slider-v0');
+    const sliderAngle = document.getElementById('slider-angle');
+    const sliderG = document.getElementById('slider-g');
+
+    const valV0 = document.getElementById('val-v0');
+    const valAngle = document.getElementById('val-angle');
+    const valG = document.getElementById('val-g');
+
+    const statH = document.getElementById('stat-h');
+    const statL = document.getElementById('stat-l');
+    const statT = document.getElementById('stat-t');
+    const statStatus = document.getElementById('stat-status');
+
+    let isAnimating = false;
+    let simTime = 0;
+
+    function getParams() {
+      const v0 = parseFloat(sliderV0.value);
+      const deg = parseFloat(sliderAngle.value);
+      const rad = (deg * Math.PI) / 180;
+      const g = parseFloat(sliderG.value);
+      return { v0, deg, rad, g };
+    }
+
+    // Cập nhật hiển thị thông số và đường quỹ đạo dự đoán
+    function updatePreview() {
+      const { v0, deg, rad, g } = getParams();
+
+      valV0.textContent = `${v0} m/s`;
+      valAngle.textContent = `${deg}°`;
+      valG.textContent = `${g.toFixed(1)} m/s²`;
+
+      // Xoay nòng bệ phóng theo góc alpha
+      barrel.rotation.z = rad;
+
+      // Tính toán các đại lượng vật lý
+      const vx = v0 * Math.cos(rad);
+      const vy = v0 * Math.sin(rad);
+      const tFlight = (2 * vy) / g;
+      const maxH = (vy * vy) / (2 * g);
+      const rangeL = vx * tFlight;
+
+      statH.textContent = `${maxH.toFixed(1)} m`;
+      statL.textContent = `${rangeL.toFixed(1)} m`;
+      statT.textContent = `${tFlight.toFixed(2)} s`;
+
+      // Vẽ đường cong quỹ đạo parabol
+      const points = [];
+      const steps = 60;
+      for (let i = 0; i <= steps; i++) {
+        const t = (tFlight * i) / steps;
+        const x = vx * t;
+        const y = vy * t - 0.5 * g * t * t + ballRadius;
+        points.push(new THREE.Vector3(x, Math.max(ballRadius, y), 0));
+      }
+      trajectoryLine.geometry.dispose();
+      trajectoryLine.geometry = new THREE.BufferGeometry().setFromPoints(points);
+      trajectoryLine.computeLineDistances();
+
+      if (!isAnimating) {
+        ball.position.set(0, ballRadius, 0);
+      }
+    }
+
+    // Sự kiện thanh trượt & nút bấm
+    [sliderV0, sliderAngle, sliderG].forEach(el => {
+      el.addEventListener('input', () => {
+        isAnimating = false;
+        simTime = 0;
+        statStatus.textContent = 'Sẵn sàng';
+        statStatus.style.color = '#38bdf8';
+        updatePreview();
+      });
+    });
+
+    document.getElementById('btn-launch').addEventListener('click', () => {
+      simTime = 0;
+      isAnimating = true;
+      statStatus.textContent = 'Đang bay...';
+      statStatus.style.color = '#f59e0b';
+    });
+
+    document.getElementById('btn-reset').addEventListener('click', () => {
+      isAnimating = false;
+      simTime = 0;
+      statStatus.textContent = 'Sẵn sàng';
+      statStatus.style.color = '#38bdf8';
+      updatePreview();
+    });
+
+    // Responsive khi thay đổi kích thước cửa sổ
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // 5. Vòng lặp Animation
+    const clock = new THREE.Clock();
+    updatePreview();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = clock.getDelta();
+
+      if (isAnimating) {
+        const { v0, rad, g } = getParams();
+        const vx = v0 * Math.cos(rad);
+        const vy = v0 * Math.sin(rad);
+        const tFlight = (2 * vy) / g;
+
+        simTime += dt;
+        if (simTime >= tFlight) {
+          simTime = tFlight;
+          isAnimating = false;
+          statStatus.textContent = 'Chạm đất';
+          statStatus.style.color = '#10b981';
+        }
+
+        const x = vx * simTime;
+        const y = vy * simTime - 0.5 * g * simTime * simTime + ballRadius;
+        ball.position.set(x, Math.max(ballRadius, y), 0);
+      }
+
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
+    animate();
+  </script>
+</body>
+</html>
